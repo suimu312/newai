@@ -121,7 +121,7 @@ event: done     data: [DONE]           ← 结束
 - **写穿透**：先写 MySQL（主存储，保证不丢），成功后同步更新 Redis。
 - **删除双清**：MySQL 与 Redis 同时删除，避免缓存残留。
 - **熔断降级**：Redis 一旦异常即通过 `AtomicBoolean` 熔断，后续请求直接走 MySQL，项目不会因 Redis 挂掉而不可用。
-- **灰度开关**：`app.memory.redis-enabled` 默认 `false`，未部署 Redis 的环境零侵入；本地装好 Redis 后改为 `true` 即启用缓存。
+- **灰度开关**：`app.memory.redis-enabled` 控制是否启用缓存。未部署 Redis 的环境把它设为 `false`，则不接触 Redis、零侵入；已部署 Redis 设为 `true` 即启用。
 
 > 所有 AiService 与手工记忆服务统一注入缓存版 store，切换对上层透明。缓存逻辑有 6 个 Mockito 单测（命中 / 回源回填 / 写穿透 / 熔断降级 / 开关关闭 / 双清），不依赖真实 Redis。
 
@@ -189,7 +189,7 @@ CREATE DATABASE IF NOT EXISTS newai DEFAULT CHARACTER SET utf8mb4;
 # application.yml
 app:
   memory:
-    redis-enabled: true      # 由 false 改为 true
+    redis-enabled: true      # 已部署 Redis 时设为 true；未部署则设 false
     redis-ttl-seconds: 1800  # 缓存过期时间
 ```
 
@@ -251,7 +251,7 @@ src/main/resources/
 ## 已知限制
 
 - **文档向量仍为内存态**：`EmbeddingStore` 使用 `InMemoryEmbeddingStore`，服务重启后需重新灌入文档（会话记忆已持久化到 MySQL）。如需持久化向量，可替换为 pgvector。
-- **Redis 缓存默认关闭**：`app.memory.redis-enabled` 默认 `false`，未部署 Redis 时走纯 MySQL；缓存层代码与单测已就绪，装好 Redis 后改为 `true` 即启用。
+- **Redis 缓存需显式开启**：`app.memory.redis-enabled` 设 `true` 启用缓存，设 `false` 或未部署 Redis 时走纯 MySQL（首次请求会触发一次熔断告警后自动降级，不影响可用性）。
 - **评测的回答层默认用桩**：真实模型评测需注入自己的 `AnswerProvider`，避免常规测试产生外网调用与费用。
 
 ---
