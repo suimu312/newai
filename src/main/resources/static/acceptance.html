@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LangChain4j 编程助手</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; font-family: "Microsoft YaHei", system-ui, sans-serif;
+            background: #f4f6fa; color: #1f2937;
+        }
+        #app { max-width: 880px; margin: 0 auto; padding: 24px 16px 48px; }
+        h1 { font-size: 22px; margin: 0 0 4px; }
+        .sub { color: #6b7280; font-size: 13px; margin-bottom: 20px; }
+        .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+        .tabs button {
+            border: 1px solid #d7dce5; background: #fff; color: #374151;
+            padding: 8px 16px; border-radius: 8px; cursor: pointer; font-size: 14px;
+        }
+        .tabs button.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+        .card { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 2px 10px rgba(15,23,42,.06); }
+        textarea {
+            width: 100%; min-height: 88px; resize: vertical; padding: 10px 12px;
+            border: 1px solid #d7dce5; border-radius: 8px; font-size: 14px; font-family: inherit;
+        }
+        .row { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
+        .send {
+            background: #2563eb; color: #fff; border: none; border-radius: 8px;
+            padding: 9px 20px; font-size: 14px; cursor: pointer;
+        }
+        .send:disabled { background: #9db6f0; cursor: not-allowed; }
+        .ghost {
+            background: #fff; border: 1px solid #d7dce5; border-radius: 8px;
+            padding: 8px 14px; font-size: 13px; cursor: pointer; color: #374151;
+        }
+        .answer { margin-top: 14px; }
+        .answer .label { font-size: 12px; color: #6b7280; margin-bottom: 6px; }
+        .bubble {
+            white-space: pre-wrap; line-height: 1.75; font-size: 14px;
+            background: #f8fafc; border: 1px solid #e5e9f0; border-radius: 10px; padding: 12px 14px;
+        }
+        .err { color: #b91c1c; }
+        .hint { color: #9ca3af; font-size: 12px; margin-top: 8px; }
+    </style>
+</head>
+<body>
+<div id="app">
+    <h1>LangChain4j 编程助手</h1>
+    <div class="sub">Vue3 前端 · qwen-max 后端 · 支持普通对话、RAG 检索、工具调用</div>
+
+    <div class="tabs">
+        <button v-for="t in tabs" :key="t.key"
+                :class="{ active: active === t.key }"
+                @click="switchTab(t.key)">{{ t.label }}</button>
+    </div>
+
+    <div class="card">
+        <textarea v-model="input" :placeholder="current.placeholder"
+                  @keydown.ctrl.enter="send"></textarea>
+        <div class="row">
+            <button class="send" :disabled="loading" @click="send">
+                {{ loading ? '生成中…' : '发送' }}
+            </button>
+            <button v-for="q in current.samples" :key="q" class="ghost" @click="input = q">{{ q }}</button>
+        </div>
+
+        <div class="answer" v-if="answer || error">
+            <div class="label">AI 回答</div>
+            <div class="bubble" :class="{ err: !!error }">{{ error || answer }}</div>
+        </div>
+        <div class="hint">Ctrl + Enter 快速发送</div>
+    </div>
+</div>
+
+<script>
+    const { createApp } = Vue;
+
+    createApp({
+        data() {
+            return {
+                active: 'chat',
+                input: '',
+                answer: '',
+                error: '',
+                loading: false,
+                tabs: [
+                    {
+                        key: 'chat', label: '普通对话', url: '/api/chat',
+                        placeholder: '和助手随便聊聊，比如：帮我规划一条学习 Java 的路线',
+                        samples: ['帮我规划一条学习 Java 的路线']
+                    },
+                    {
+                        key: 'rag', label: 'RAG 检索', url: '/api/rag',
+                        placeholder: '基于本地 Ubuntu 文档提问，比如：Ubuntu 系统下，有哪些常见的组合快捷键？',
+                        samples: ['Ubuntu系统下，有哪些常见的组合快捷键？']
+                    },
+                    {
+                        key: 'tools', label: '工具调用', url: '/api/tools',
+                        placeholder: '触发工具，比如：linux课程的章节标题？',
+                        samples: ['linux课程的章节标题？']
+                    },
+                    {
+                        key: 'websearch', label: '联网搜索', url: '/api/websearch',
+                        placeholder: '联网查询实时信息，比如：请使用网络搜索关于最新的金价信息？',
+                        samples: ['请使用网络搜索关于最新的金价信息？']
+                    }
+                ]
+            };
+        },
+        computed: {
+            current() {
+                return this.tabs.find(t => t.key === this.active);
+            }
+        },
+        methods: {
+            switchTab(key) {
+                this.active = key;
+                this.input = '';
+                this.answer = '';
+                this.error = '';
+            },
+            async send() {
+                if (!this.input.trim() || this.loading) return;
+                this.loading = true;
+                this.answer = '';
+                this.error = '';
+                try {
+                    const res = await fetch(this.current.url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ message: this.input })
+                    });
+                    const data = await res.json();
+                    if (!res.ok) {
+                        this.error = data.message || ('请求失败：' + res.status);
+                    } else {
+                        this.answer = data.answer;
+                    }
+                } catch (e) {
+                    this.error = '请求异常：' + e.message;
+                } finally {
+                    this.loading = false;
+                }
+            }
+        }
+    }).mount('#app');
+</script>
+</body>
+</html>
