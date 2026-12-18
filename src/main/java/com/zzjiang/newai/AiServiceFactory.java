@@ -2,7 +2,7 @@ package com.zzjiang.newai;
 
 import com.zzjiang.newai.guardrail.SafeInputGuardrail;
 import com.zzjiang.newai.guardrail.SafeOutputGuardrail;
-import com.zzjiang.newai.memory.MySQLChatMemoryStore;
+import com.zzjiang.newai.memory.RedisCachedChatMemoryStore;
 import com.zzjiang.newai.tools.ListMyChapters;
 import dev.langchain4j.community.model.dashscope.QwenStreamingChatModel;
 import dev.langchain4j.mcp.McpToolProvider;
@@ -28,7 +28,7 @@ public class AiServiceFactory {
     private McpToolProvider mcpToolProvider;
 
     @Resource
-    private MySQLChatMemoryStore mySQLChatMemoryStore;
+    private RedisCachedChatMemoryStore chatMemoryStore;
 
     @Value("${langchain4j.community.dashscope.chat-model.api-key}")
     private String apiKey;
@@ -83,7 +83,7 @@ public class AiServiceFactory {
                 .chatMemoryProvider(memoryId -> MessageWindowChatMemory.builder()
                         .id(memoryId)
                         .maxMessages(20)
-                        .chatMemoryStore(mySQLChatMemoryStore)
+                        .chatMemoryStore(chatMemoryStore)
                         .build())
                 .contentRetriever(contentRetriever)
                 .tools(new ListMyChapters())
@@ -101,7 +101,7 @@ public class AiServiceFactory {
                 .chatMemoryProvider(memoryId -> MessageWindowChatMemory.builder()
                         .id(memoryId)
                         .maxMessages(20)
-                        .chatMemoryStore(mySQLChatMemoryStore)
+                        .chatMemoryStore(chatMemoryStore)
                         .build())
                 .contentRetriever(contentRetriever)
                 .tools(new ListMyChapters())

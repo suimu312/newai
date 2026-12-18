@@ -29,6 +29,12 @@ langchain4j:
         model-name: text-embedding-v4
         api-key: ${DASHSCOPE_API_KEY}
 
+# 会话记忆缓存：Redis 未部署时保持 false，项目走纯 MySQL 不受影响
+app:
+  memory:
+    redis-enabled: false
+    redis-ttl-seconds: 1800
+
 # 日志：每行带 traceId，一次请求内的日志可按 traceId 串联
 logging:
   pattern:

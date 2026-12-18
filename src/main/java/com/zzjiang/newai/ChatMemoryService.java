@@ -1,6 +1,6 @@
 package com.zzjiang.newai;
 
-import com.zzjiang.newai.memory.MySQLChatMemoryStore;
+import com.zzjiang.newai.memory.RedisCachedChatMemoryStore;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
@@ -34,13 +34,13 @@ public class ChatMemoryService {
     private ChatModel qwchatModel;
 
     @Resource
-    private MySQLChatMemoryStore mySQLChatMemoryStore;
+    private RedisCachedChatMemoryStore chatMemoryStore;
 
     public String chatwithMemory(String message) {
         MessageWindowChatMemory memory = MessageWindowChatMemory.builder()
                 .id(DEFAULT_MEMORY_ID)
                 .maxMessages(20)
-                .chatMemoryStore(mySQLChatMemoryStore)
+                .chatMemoryStore(chatMemoryStore)
                 .build();
 
         // 首次对话注入系统提示词（从持久化 store 恢复时不再重复注入）
