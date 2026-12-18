@@ -1,6 +1,7 @@
 package com.zzjiang.newai;
 
 import dev.langchain4j.community.model.dashscope.QwenChatModel;
+import dev.langchain4j.community.model.dashscope.QwenStreamingChatModel;
 import dev.langchain4j.service.AiServices;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -26,8 +27,15 @@ public class WebSearchConfig {
                 .enableSearch(true)
                 .build();
 
+        QwenStreamingChatModel searchStreamingModel = QwenStreamingChatModel.builder()
+                .apiKey(apiKey)
+                .modelName(modelName)
+                .enableSearch(true)
+                .build();
+
         return AiServices.builder(WebSearchService.class)
                 .chatModel(searchModel)
+                .streamingChatModel(searchStreamingModel)
                 .build();
     }
 

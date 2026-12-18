@@ -1,10 +1,10 @@
 package com.zzjiang.newai;
 
+import com.zzjiang.newai.evaluation.RouteResolver;
+import dev.langchain4j.service.TokenStream;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-
-import java.util.List;
 
 /**
  * 聊天室服务：先按问题内容路由，再走对应助手。
@@ -21,16 +21,14 @@ public class AiChatStreamService {
     @Resource
     private WebSearchService webSearchService;
 
-    /** 命中这些词就走联网搜索 */
-    private static final List<String> WEB_KEYWORDS = List.of(
-            "联网", "上网", "网上", "网络搜索", "网页", "新闻", "天气",
-            "股价", "金价", "黄金", "汇率", "最新", "实时", "资讯",
-            "热点", "热搜", "比分", "赛程", "行情", "百度", "谷歌",
-            "搜索一下", "网络工具"
-    );
+    @Resource
+    private StreamingChatAssistant streamingChatAssistant;
+
+    @Resource
+    private RouteResolver routeResolver;
 
     public String chat(int memoryId, String message) {
-        boolean useWeb = WEB_KEYWORDS.stream().anyMatch(message::contains);
+        boolean useWeb = routeResolver.shouldUseWeb(message);
 
         String answer;
         if (useWeb) {
@@ -42,5 +40,19 @@ public class AiChatStreamService {
         }
         log.info("AI response: {}", answer);
         return answer;
+    }
+
+    /**
+     * 真流式：返回 LangChain4j TokenStream，由调用方注册逐 token 回调后 start()。
+     * 与 chat() 使用相同的路由判断，保留同步版本供测试/兼容使用。
+     */
+    public TokenStream chatStream(int memoryId, String message) {
+        boolean useWeb = routeResolver.shouldUseWeb(message);
+        if (useWeb) {
+            log.info("[stream] 路由=联网搜索，memoryId={}", memoryId);
+            return webSearchService.chatStream(message);
+        }
+        log.info("[stream] 路由=本地RAG/工具，memoryId={}", memoryId);
+        return streamingChatAssistant.chat(memoryId, message);
     }
 }

@@ -28,3 +28,8 @@ langchain4j:
       embedding-model:
         model-name: text-embedding-v4
         api-key: ${DASHSCOPE_API_KEY}
+
+# 日志：每行带 traceId，一次请求内的日志可按 traceId 串联
+logging:
+  pattern:
+    level: "[%X{traceId:-}] %-5level"
