@@ -38,3 +38,7 @@ mcp.out
 mcp.err
 eff
 eff.xml
+
+### 本地密钥配置 ###
+*.env
+application-local.yml
