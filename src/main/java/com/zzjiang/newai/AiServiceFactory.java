@@ -1,6 +1,7 @@
 package com.zzjiang.newai;
 
 import com.zzjiang.newai.guardrail.SafeInputGuardrail;
+import com.zzjiang.newai.memory.MySQLChatMemoryStore;
 import com.zzjiang.newai.tools.ListMyChapters;
 import dev.langchain4j.mcp.McpToolProvider;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
@@ -21,6 +22,9 @@ public class AiServiceFactory {
 
     @Resource
     private McpToolProvider mcpToolProvider;
+
+    @Resource
+    private MySQLChatMemoryStore mySQLChatMemoryStore;
 
     /**
      * 主服务：对话 + RAG + 工具 + MCP
@@ -56,7 +60,11 @@ public class AiServiceFactory {
     public ChatAssistant chatAssistant() {
         return AiServices.builder(ChatAssistant.class)
                 .chatModel(qwchatModel)
-                .chatMemoryProvider(memoryId -> MessageWindowChatMemory.withMaxMessages(20))
+                .chatMemoryProvider(memoryId -> MessageWindowChatMemory.builder()
+                        .id(memoryId)
+                        .maxMessages(20)
+                        .chatMemoryStore(mySQLChatMemoryStore)
+                        .build())
                 .contentRetriever(contentRetriever)
                 .tools(new ListMyChapters())
                 .toolProvider(mcpToolProvider)

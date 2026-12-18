@@ -2,6 +2,23 @@ spring:
   application:
     name: newai
 
+  # MySQL：会话记忆持久化
+  datasource:
+    url: jdbc:mysql://localhost:3306/newai?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  sql:
+    init:
+      mode: always
+
+  # Redis：会话缓存（可选，未启动时自动降级）
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      timeout: 1s
+
 langchain4j:
   community:
     dashscope:
