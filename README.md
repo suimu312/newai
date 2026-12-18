@@ -7,7 +7,8 @@
 ![LangChain4j](https://img.shields.io/badge/LangChain4j-1.17.2-blue)
 ![Qwen](https://img.shields.io/badge/Model-Qwen%20Max-purple)
 ![MySQL](https://img.shields.io/badge/MySQL-8%2B-blue?logo=mysql)
-![Tests](https://img.shields.io/badge/Tests-22%20passed-brightgreen)
+![Redis](https://img.shields.io/badge/Redis-optional-red?logo=redis)
+![Tests](https://img.shields.io/badge/Tests-28%20passed-brightgreen)
 
 ---
 
@@ -17,6 +18,7 @@
 |---|---|---|
 | **真 SSE 流式** | LangChain4j 原生 `TokenStream` 逐 token 推送 | 首字响应更快，非"等全文再一次性返回"的伪流式 |
 | **会话记忆持久化** | `ChatMemoryStore` + MySQL，按 `memoryId` 隔离 | 进程重启后对话历史不丢，多用户会话不串 |
+| **Redis 缓存层** | Cache-aside + 写穿透 + TTL + 熔断降级 | 加速热会话读取，Redis 挂了自动降级到 MySQL 不中断 |
 | **智能路由** | 关键词判定本地知识库 / 联网搜索 | 内部问题走 RAG，实时问题（行情/新闻/天气）走联网 |
 | **三层评测体系** | 路由 / 护栏 / 回答分层统计 + **严重错误一票否决** | 用量化指标衡量 Agent 质量，而非"看着能跑就行" |
 | **双层护栏** | 输入侧中文敏感词 + 提示注入检测；输出侧 PII 脱敏 | 拦恶意输入、防隐私泄露 |
@@ -109,9 +111,19 @@ event: done     data: [DONE]           ← 结束
 
 > 实现要点：DashScope starter 不会自动注册 `StreamingChatModel` Bean，需手动构建 `QwenStreamingChatModel`；流式下输出护栏对逐 token 无效，因此只接在同步链路。
 
-### 会话记忆持久化
+### 会话记忆持久化 + Redis 缓存
 
 `MySQLChatMemoryStore` 实现 LangChain4j 的 `ChatMemoryStore` 接口，用 `ChatMessageSerializer` 将消息序列化为 JSON 存入 `chat_memory` 表，通过 `ON DUPLICATE KEY UPDATE` 覆盖更新。表结构见 `schema.sql`（`spring.sql.init.mode=always` 自动建表）。
+
+在此之上，`RedisCachedChatMemoryStore` 以装饰器模式叠加缓存层：
+
+- **Cache-aside 读**：先查 Redis（`newai:chat:{memoryId}`），命中直接反序列化返回；未命中回源 MySQL 并回填，缓存带 TTL（默认 1800 秒）。
+- **写穿透**：先写 MySQL（主存储，保证不丢），成功后同步更新 Redis。
+- **删除双清**：MySQL 与 Redis 同时删除，避免缓存残留。
+- **熔断降级**：Redis 一旦异常即通过 `AtomicBoolean` 熔断，后续请求直接走 MySQL，项目不会因 Redis 挂掉而不可用。
+- **灰度开关**：`app.memory.redis-enabled` 默认 `false`，未部署 Redis 的环境零侵入；本地装好 Redis 后改为 `true` 即启用缓存。
+
+> 所有 AiService 与手工记忆服务统一注入缓存版 store，切换对上层透明。缓存逻辑有 6 个 Mockito 单测（命中 / 回源回填 / 写穿透 / 熔断降级 / 开关关闭 / 双清），不依赖真实 Redis。
 
 ### traceId 链路追踪
 
@@ -141,6 +153,7 @@ event: done     data: [DONE]           ← 结束
 - JDK 21、Maven（或用仓库自带 `mvnw`）
 - MySQL 8+（本文以本地 `localhost:3306` 为例）
 - 阿里云百炼 API Key（通义千问）
+- Redis（**可选**：不装也能跑，装了可开启会话缓存加速）
 
 ### 1. 配置环境变量
 
@@ -165,10 +178,24 @@ CREATE DATABASE IF NOT EXISTS newai DEFAULT CHARACTER SET utf8mb4;
 
 ```bash
 ./mvnw spring-boot:run     # 启动服务，端口 8080
-./mvnw test                # 运行全部测试（22 个）
+./mvnw test                # 运行全部测试（28 个）
 ```
 
-### 4. 体验流式对话
+### 4.（可选）开启 Redis 会话缓存
+
+不装 Redis 时跳过此步，项目走纯 MySQL，功能不受影响。装好 Redis 后：
+
+```yaml
+# application.yml
+app:
+  memory:
+    redis-enabled: true      # 由 false 改为 true
+    redis-ttl-seconds: 1800  # 缓存过期时间
+```
+
+启动后可用 `redis-cli keys "newai:chat:*"` 观察缓存键，验证命中/回填。若 Redis 中途挂掉，日志会出现一次"已熔断降级到 MySQL"，随后请求自动走 MySQL，服务不中断。
+
+### 5. 体验流式对话
 
 ```bash
 curl -N "http://localhost:8080/ai/chat?memoryId=1001&message=你好，介绍一下你自己"
@@ -192,7 +219,7 @@ curl -N "http://localhost:8080/ai/chat?memoryId=1001&message=你好，介绍一�
 
 ## 测试
 
-`mvn test` 共 **22 个用例，全部通过**，覆盖：普通对话、RAG、工具调用、MCP、联网搜索、会话记忆、输入/输出护栏、评测器一票否决逻辑、Spring 上下文装配等。其中路由、护栏、评测为纯规则测试，不依赖外网。
+`mvn test` 共 **28 个用例，全部通过**，覆盖：普通对话、RAG、工具调用、MCP、联网搜索、会话记忆、输入/输出护栏、评测器一票否决逻辑、Redis 缓存层（命中/回源/写穿透/熔断/开关/双清）、Spring 上下文装配等。其中路由、护栏、评测、缓存层均为不依赖外网/Redis 的纯规则测试。
 
 ---
 
@@ -208,7 +235,8 @@ src/main/java/com/zzjiang/newai/
 ├── controller/                    # SSE 与 REST 接口
 ├── evaluation/                    # RouteResolver / AgentEvaluator / EvalReport
 ├── guardrail/                     # SafeInputGuardrail / SafeOutputGuardrail
-├── memory/MySQLChatMemoryStore.java
+├── memory/MySQLChatMemoryStore.java       # 会话记忆持久化（主存储）
+├── memory/RedisCachedChatMemoryStore.java # Redis 缓存装饰器（可选）
 ├── mcp/McpConfig.java             # MCP 工具接入
 └── tools/ListMyChapters.java      # 自定义工具
 src/main/resources/
@@ -223,7 +251,7 @@ src/main/resources/
 ## 已知限制
 
 - **文档向量仍为内存态**：`EmbeddingStore` 使用 `InMemoryEmbeddingStore`，服务重启后需重新灌入文档（会话记忆已持久化到 MySQL）。如需持久化向量，可替换为 pgvector。
-- **Redis 为可选缓存**：配置项已预留，未启动时不影响主链路。
+- **Redis 缓存默认关闭**：`app.memory.redis-enabled` 默认 `false`，未部署 Redis 时走纯 MySQL；缓存层代码与单测已就绪，装好 Redis 后改为 `true` 即启用。
 - **评测的回答层默认用桩**：真实模型评测需注入自己的 `AnswerProvider`，避免常规测试产生外网调用与费用。
 
 ---
