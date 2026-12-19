@@ -159,12 +159,18 @@
                     + '&message=' + encodeURIComponent(text);
 
                 this.es = new EventSource(url);
-                this.es.onmessage = (event) => {
+                // 后端发的是具名事件：ping / token / done，需按事件名分别监听
+                this.es.addEventListener('ping', () => { /* 连接已建立 */ });
+                this.es.addEventListener('token', (event) => {
                     if (event.data) {
                         this.messages[aiIndex].text += event.data;
                         this.scrollBottom();
                     }
-                };
+                });
+                this.es.addEventListener('done', () => {
+                    this.es.close();
+                    this.sending = false;
+                });
                 this.es.onerror = () => {
                     if (!this.messages[aiIndex].text) {
                         this.messages[aiIndex].text = '（连接失败，请确认后端已启动在 8080 端口）';
