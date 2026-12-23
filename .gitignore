@@ -42,3 +42,6 @@ eff.xml
 ### 本地密钥配置 ###
 *.env
 application-local.yml
+
+### 本地 RAG 持久化索引 ###
+data/

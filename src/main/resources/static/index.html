@@ -31,6 +31,11 @@
             font-size: 13px; cursor: pointer;
         }
         .clear-btn:hover { background: #fdf2f3; }
+        .workbench-link {
+            display: inline-block; margin-top: 6px; margin-right: 8px;
+            background: #111; color: #d8ff3d; border-radius: 8px;
+            padding: 6px 12px; font-size: 13px; text-decoration: none;
+        }
         .messages {
             flex: 1; overflow-y: auto; padding: 20px 24px;
             display: flex; flex-direction: column; gap: 20px;
@@ -80,6 +85,7 @@
         </div>
         <div class="head-right">
             <div class="session-id">会话 ID：{{ memoryId }}</div>
+            <a class="workbench-link" href="workbench/index.html">今日工作台 →</a>
             <button class="clear-btn" @click="clearChat">清空对话</button>
         </div>
     </header>
@@ -118,18 +124,11 @@
                 memoryId: 0,
                 input: '',
                 messages: [],
-                sending: false,
-                es: null
+                sending: false
             };
         },
         mounted() {
-            // 会话 ID 持久化在 localStorage，刷新页面后沿用同一 ID 并恢复历史
-            let id = localStorage.getItem('ai-chat-memory-id');
-            if (!id) {
-                id = String(Math.floor(100000000 + Math.random() * 900000000));
-                localStorage.setItem('ai-chat-memory-id', id);
-            }
-            this.memoryId = id;
+            this.initSession();
             this.loadHistory();
         },
         watch: {
@@ -142,6 +141,76 @@
                 const raw = localStorage.getItem(this.storageKey());
                 if (raw) { try { this.messages = JSON.parse(raw); } catch (e) { this.messages = []; } }
             },
+            async ensureConversation(force) {
+                const base = location.origin;
+                let token = localStorage.getItem('ai-chat-guest-token');
+                if (force || !token) {
+                    const resp = await fetch(base + '/api/auth/guest', { method: 'POST' });
+                    if (!resp.ok) throw new Error('无法创建游客会话');
+                    const data = await resp.json();
+                    token = data.token;
+                    localStorage.setItem('ai-chat-guest-token', token);
+                    localStorage.removeItem('ai-chat-conversation-id');
+                }
+                const headers = { Authorization: 'Bearer ' + token };
+                let cid = force ? null : localStorage.getItem('ai-chat-conversation-id');
+                if (!cid) {
+                    let list = [];
+                    const listResp = await fetch(base + '/api/conversations', { headers });
+                    if (listResp.status === 401) return this.ensureConversation(true);
+                    if (listResp.ok) list = await listResp.json();
+                    if (Array.isArray(list) && list.length) {
+                        cid = String(list[0].id);
+                    } else {
+                        const createResp = await fetch(base + '/api/conversations', {
+                            method: 'POST',
+                            headers: { ...headers, 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ title: '旧版页面会话' })
+                        });
+                        if (createResp.status === 401) return this.ensureConversation(true);
+                        if (!createResp.ok) throw new Error('创建会话失败');
+                        const created = await createResp.json();
+                        cid = String(created.id);
+                    }
+                    localStorage.setItem('ai-chat-conversation-id', cid);
+                }
+                this.memoryId = cid;
+                return { token, conversationId: Number(cid) };
+            },
+            async initSession() {
+                try {
+                    const session = await this.ensureConversation(false);
+                    this.memoryId = session.conversationId;
+                } catch (e) { /* 页面仍可展示，发送时重试 */ }
+            },
+            handleSseFrame(frame, aiIndex) {
+                let event = 'message';
+                const dataLines = [];
+                frame.split(/\r?\n/).forEach((line) => {
+                    if (line.startsWith('event:')) event = line.slice(6).trim();
+                    else if (line.startsWith('data:')) dataLines.push(line.slice(5).replace(/^ /, ''));
+                });
+                const data = dataLines.join('\n');
+                if (event === 'token') {
+                    let token = data;
+                    try { const parsed = JSON.parse(data); if (typeof parsed === 'string') token = parsed; } catch (e) { /* 旧格式原样输出 */ }
+                    this.messages[aiIndex].text += token;
+                    this.scrollBottom();
+                } else if (event === 'error') {
+                    this.messages[aiIndex].text += (this.messages[aiIndex].text ? '\n' : '') + '（' + data + '）';
+                }
+            },
+            async requestStream(session, text) {
+                return fetch(location.origin + '/api/ai/chat', {
+                    method: 'POST',
+                    headers: {
+                        Authorization: 'Bearer ' + session.token,
+                        'Content-Type': 'application/json',
+                        Accept: 'text/event-stream'
+                    },
+                    body: JSON.stringify({ conversationId: session.conversationId, message: text })
+                });
+            },
             async send() {
                 const text = this.input.trim();
                 if (!text || this.sending) return;
@@ -153,38 +222,47 @@
                 this.input = '';
                 this.scrollBottom();
 
-                // SSE 流式接口：带记忆 / RAG / 本地工具 / MCP 工具
-                const url = 'http://127.0.0.1:8080/ai/chat'
-                    + '?memoryId=' + encodeURIComponent(this.memoryId)
-                    + '&message=' + encodeURIComponent(text);
-
-                this.es = new EventSource(url);
-                // 后端发的是具名事件：ping / token / done，需按事件名分别监听
-                this.es.addEventListener('ping', () => { /* 连接已建立 */ });
-                this.es.addEventListener('token', (event) => {
-                    if (event.data) {
-                        this.messages[aiIndex].text += event.data;
-                        this.scrollBottom();
+                try {
+                    let session = await this.ensureConversation(false);
+                    let response = await this.requestStream(session, text);
+                    if (response.status === 401) {
+                        session = await this.ensureConversation(true);
+                        response = await this.requestStream(session, text);
                     }
-                });
-                this.es.addEventListener('done', () => {
-                    this.es.close();
-                    this.sending = false;
-                });
-                this.es.onerror = () => {
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    const reader = response.body.getReader();
+                    const decoder = new TextDecoder('utf-8');
+                    let buffer = '';
+                    while (true) {
+                        const chunk = await reader.read();
+                        if (chunk.done) break;
+                        buffer += decoder.decode(chunk.value, { stream: true });
+                        let index;
+                        while ((index = buffer.indexOf('\n\n')) >= 0) {
+                            const frame = buffer.slice(0, index);
+                            buffer = buffer.slice(index + 2);
+                            if (frame.trim()) this.handleSseFrame(frame, aiIndex);
+                        }
+                    }
+                    buffer += decoder.decode();
+                    if (buffer.trim()) this.handleSseFrame(buffer, aiIndex);
+                } catch (error) {
                     if (!this.messages[aiIndex].text) {
-                        this.messages[aiIndex].text = '（连接失败，请确认后端已启动在 8080 端口）';
+                        this.messages[aiIndex].text = '（连接失败，请确认 newai 后端已启动在 8080 端口）';
                     }
-                    this.es.close();
+                } finally {
                     this.sending = false;
-                };
+                }
             },
-            clearChat() {
+            async clearChat() {
                 localStorage.removeItem(this.storageKey());
                 this.messages = [];
-                const id = String(Math.floor(100000000 + Math.random() * 900000000));
-                localStorage.setItem('ai-chat-memory-id', id);
-                this.memoryId = id;
+                try {
+                    const session = await this.ensureConversation(true);
+                    this.memoryId = session.conversationId;
+                } catch (e) {
+                    this.memoryId = 0;
+                }
             },
             async scrollBottom() {
                 await nextTick();

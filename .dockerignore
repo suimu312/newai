@@ -1,0 +1,6 @@
+target
+.git
+.idea
+*.log
+data
+run.log

@@ -20,7 +20,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * 缓存层单测：用 Mockito mock Redis，不依赖真实 Redis 服务。
- * 覆盖：缓存命中 / 未命中回源并回填 / Redis 异常熔断降级 / 开关关闭零侵入。
+ * 覆盖：缓存命中 / 未命中回源并回填 / Cache Aside 删除 / 三态熔断与 HALF_OPEN 恢复 / 失效重试 / 开关关闭。
  */
 class RedisCachedChatMemoryStoreTest {
 
@@ -41,6 +41,10 @@ class RedisCachedChatMemoryStoreTest {
 
     private RedisCachedChatMemoryStore store(boolean enabled) {
         return new RedisCachedChatMemoryStore(mysqlStore, redisTemplate, enabled, 1800L);
+    }
+
+    private RedisCachedChatMemoryStore storeWithCircuit(long openMillis, int threshold) {
+        return new RedisCachedChatMemoryStore(mysqlStore, redisTemplate, true, 1800L, 3000, openMillis, threshold);
     }
 
     @Test
@@ -70,51 +74,90 @@ class RedisCachedChatMemoryStoreTest {
     }
 
     @Test
-    @DisplayName("写穿透：先写 MySQL 再同步 Redis")
-    void writeThrough() {
+    @DisplayName("Cache Aside 写：先写 MySQL，再删除旧缓存（不覆盖写）")
+    void updateDeletesCache() {
         store(true).updateMessages("u3", MESSAGES);
 
-        InOrder inOrder = Mockito.inOrder(mysqlStore, valueOps);
+        InOrder inOrder = Mockito.inOrder(mysqlStore, redisTemplate);
         inOrder.verify(mysqlStore).updateMessages("u3", MESSAGES);
-        inOrder.verify(valueOps).set(eq("newai:chat:u3"), eq(SERIALIZED), any(Duration.class));
+        inOrder.verify(redisTemplate).delete("newai:chat:u3");
+        verify(valueOps, never()).set(anyString(), anyString(), any(Duration.class));
     }
 
     @Test
-    @DisplayName("Redis 读取异常：熔断降级到 MySQL，且后续不再尝试 Redis")
-    void circuitBreakerOnReadFailure() {
+    @DisplayName("三态熔断：连续失败达到阈值进入 OPEN，冷却后 HALF_OPEN 探测成功恢复 CLOSED")
+    void circuitBreakerOpensAndRecoversThroughHalfOpen() throws Exception {
         when(valueOps.get("newai:chat:u4")).thenThrow(new RuntimeException("connection refused"));
-        when(mysqlStore.getMessages("u4")).thenReturn(MESSAGES);
+        when(mysqlStore.getMessages(anyString())).thenReturn(MESSAGES);
+        RedisCachedChatMemoryStore store = storeWithCircuit(60, 2);
 
-        RedisCachedChatMemoryStore store = store(true);
-        List<ChatMessage> result = store.getMessages("u4");
+        store.getMessages("u4");
+        assertEquals(RedisCachedChatMemoryStore.CircuitState.CLOSED, store.circuitState());
+        store.getMessages("u4");
+        assertEquals(RedisCachedChatMemoryStore.CircuitState.OPEN, store.circuitState());
+        assertFalse(store.isRedisAvailable());
 
-        assertEquals(1, result.size());
-        verify(mysqlStore).getMessages("u4");
-        assertFalse(store.isRedisAvailable(), "Redis 应已熔断");
-
-        // 第二次读取：熔断器已开，不应再碰 Redis
+        // OPEN 冷却期内不再访问 Redis
         store.getMessages("u5");
-        verify(valueOps, times(1)).get(anyString());
+        verify(valueOps, times(2)).get(anyString());
+
+        // 冷却结束，HALF_OPEN 探测成功恢复
+        Thread.sleep(90);
+        when(valueOps.get("newai:chat:u6")).thenReturn(SERIALIZED);
+        List<ChatMessage> recovered = store.getMessages("u6");
+        assertEquals(1, recovered.size());
+        assertEquals(RedisCachedChatMemoryStore.CircuitState.CLOSED, store.circuitState());
+        assertTrue(store.isRedisAvailable());
+        verify(mysqlStore, never()).getMessages("u6");
+    }
+
+    @Test
+    @DisplayName("HALF_OPEN 探测失败重新进入 OPEN，并在恢复后补删待失效缓存")
+    void halfOpenProbeFailureReopensAndRetriesInvalidation() throws Exception {
+        when(valueOps.get("newai:chat:u7")).thenThrow(new RuntimeException("down"));
+        when(mysqlStore.getMessages(anyString())).thenReturn(MESSAGES);
+        RedisCachedChatMemoryStore store = storeWithCircuit(50, 1);
+
+        store.getMessages("u7");
+        assertEquals(RedisCachedChatMemoryStore.CircuitState.OPEN, store.circuitState());
+
+        // OPEN 期间写入：MySQL 成功，缓存删除进入待重试队列
+        store.updateMessages("u7", MESSAGES);
+        verify(mysqlStore).updateMessages("u7", MESSAGES);
+        assertEquals(1, store.pendingInvalidationCount());
+
+        // 冷却后探测仍失败 -> 重新 OPEN
+        Thread.sleep(80);
+        store.getMessages("u7");
+        assertEquals(RedisCachedChatMemoryStore.CircuitState.OPEN, store.circuitState());
+
+        // 再次冷却后探测成功 -> 自动补删 pending key
+        Thread.sleep(80);
+        when(valueOps.get("newai:chat:u8")).thenReturn(SERIALIZED);
+        store.getMessages("u8");
+        assertEquals(RedisCachedChatMemoryStore.CircuitState.CLOSED, store.circuitState());
+        verify(redisTemplate, atLeastOnce()).delete("newai:chat:u7");
+        assertEquals(0, store.pendingInvalidationCount());
     }
 
     @Test
     @DisplayName("开关关闭：完全不碰 Redis，纯 MySQL")
     void disabledFlagUsesMysqlOnly() {
-        when(mysqlStore.getMessages("u6")).thenReturn(MESSAGES);
+        when(mysqlStore.getMessages("u9")).thenReturn(MESSAGES);
 
-        List<ChatMessage> result = store(false).getMessages("u6");
+        List<ChatMessage> result = store(false).getMessages("u9");
 
         assertEquals(1, result.size());
-        verify(mysqlStore).getMessages("u6");
+        verify(mysqlStore).getMessages("u9");
         verifyNoInteractions(redisTemplate);
     }
 
     @Test
     @DisplayName("删除：MySQL 与 Redis 双清")
     void deleteBoth() {
-        store(true).deleteMessages("u7");
+        store(true).deleteMessages("u10");
 
-        verify(mysqlStore).deleteMessages("u7");
-        verify(redisTemplate).delete("newai:chat:u7");
+        verify(mysqlStore).deleteMessages("u10");
+        verify(redisTemplate).delete("newai:chat:u10");
     }
 }

@@ -1,5 +1,6 @@
 package com.zzjiang.newai;
 
+import com.zzjiang.newai.agent.TaskAgentService;
 import com.zzjiang.newai.evaluation.RouteResolver;
 import dev.langchain4j.service.TokenStream;
 import jakarta.annotation.Resource;
@@ -33,6 +34,9 @@ public class AiChatStreamService {
     @Resource
     private SolutionStylePreferenceStore stylePreferenceStore;
 
+    @Resource
+    private TaskAgentService taskAgentService;
+
     public String chat(int memoryId, String message) {
         SolutionStylePreferenceStore.Resolution style = stylePreferenceStore.resolve(memoryId, message);
         boolean useWeb = routeResolver.shouldUseWeb(message);
@@ -62,5 +66,20 @@ public class AiChatStreamService {
         }
         log.info("[stream] 路由=本地RAG/工具，memoryId={}, 风格={}, 语言={}", memoryId, style.styleName(), style.language());
         return streamingChatAssistant.chat(memoryId, message, style.guide(), style.language());
+    }
+
+    /**
+     * 工作台统一流式入口：本地路由走绑定当前用户/会话的任务 Agent（任务工具 + 个人知识库 + MCP + 记忆）。
+     */
+    public TokenStream chatStream(int memoryId, long userId, long conversationId, String message) {
+        SolutionStylePreferenceStore.Resolution style = stylePreferenceStore.resolve(memoryId, message);
+        boolean useWeb = routeResolver.shouldUseWeb(message);
+        if (useWeb) {
+            log.info("[stream] 路由=联网搜索，memoryId={}, userId={}", memoryId, userId);
+            return webSearchService.chatStream(message);
+        }
+        log.info("[stream] 路由=任务Agent/本地RAG，memoryId={}, userId={}, 风格={}, 语言={}",
+                memoryId, userId, style.styleName(), style.language());
+        return taskAgentService.chatStream(userId, conversationId, memoryId, message, style.guide(), style.language());
     }
 }

@@ -1,68 +1,26 @@
 package com.zzjiang.newai.controller;
 
-import com.zzjiang.newai.AiChatStreamService;
-import dev.langchain4j.service.TokenStream;
-import jakarta.annotation.Resource;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.util.Map;
 
 /**
- * 第二版聊天室：SSE 真流式接口
- * 每个 token 到达即推送，前端首字响应更快
- * http://localhost:8080/ai/chat?memoryId=xxx&message=xxx
+ * 旧版 /ai/chat 已下线：它允许客户端自传 memoryId 且免登录，存在会话串用与额度滥用风险。
+ * 所有对话统一迁移到需要 JWT 的 POST /api/ai/chat，并使用服务端会话归属校验。
  */
 @CrossOrigin
 @RestController
 @RequestMapping("/ai")
 public class AiChatController {
 
-    private static final Logger log = LoggerFactory.getLogger(AiChatController.class);
-
-    @Resource
-    private AiChatStreamService aiChatStreamService;
-
     @GetMapping("/chat")
-    public SseEmitter chat(@RequestParam int memoryId, @RequestParam String message) {
-        // 2 分钟超时，覆盖工具/MCP/联网等较慢场景
-        SseEmitter emitter = new SseEmitter(120_000L);
-
-        try {
-            // 先发一个 ping 事件，让前端立即建立连接（避免代理缓冲）
-            emitter.send(SseEmitter.event().name("ping").data("connected"));
-
-            TokenStream stream = aiChatStreamService.chatStream(memoryId, message);
-
-            stream.onPartialResponse(token -> {
-                        try {
-                            emitter.send(SseEmitter.event().name("token").data(token));
-                        } catch (Exception e) {
-                            log.warn("推送 token 失败（客户端可能已断开），memoryId={}", memoryId);
-                        }
-                    })
-                    .onCompleteResponse(response -> {
-                        try {
-                            emitter.send(SseEmitter.event().name("done").data("[DONE]"));
-                        } catch (Exception e) {
-                            log.warn("推送 done 事件失败，memoryId={}", memoryId);
-                        }
-                        emitter.complete();
-                    })
-                    .onError(error -> {
-                        log.error("流式生成失败，memoryId={}", memoryId, error);
-                        emitter.completeWithError(error);
-                    })
-                    .start();
-        } catch (Exception e) {
-            log.error("建立 SSE 流失败，memoryId={}", memoryId, e);
-            emitter.completeWithError(e);
-        }
-
-        return emitter;
+    public ResponseEntity<Map<String, String>> legacyChat() {
+        return ResponseEntity.status(HttpStatus.GONE).body(Map.of(
+                "error", "旧版 /ai/chat 已下线，请使用需要鉴权的 POST /api/ai/chat"));
     }
 }
