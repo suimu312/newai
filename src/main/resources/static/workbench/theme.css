@@ -1845,3 +1845,215 @@ kbd {
   white-space: nowrap;
   border: 0;
 }
+
+/* ==========================================================================
+   Pure Solid Glassmorphism — 纯色玻璃拟态
+   移除所有渐变、霓虹高光与彩色光晕，仅保留纯色背景、半透明玻璃与背景模糊
+   ========================================================================== */
+
+:root {
+  --glass: rgba(255, 255, 255, 0.56);
+  --glass-strong: rgba(255, 255, 255, 0.82);
+  --mint: #7fd6b8;
+  --mint-bright: #93e0c5;
+  --mint-deep: #52b594;
+  --mint-text: #2f8f71;
+  --mint-soft: #e3f4ec;
+  --lime: #7fd6b8;
+  --lime-soft: #93e0c5;
+  --lime-deep: #52b594;
+  --lime-shadow: rgba(43, 24, 15, 0.16);
+}
+
+body {
+  background: #dbece5;
+}
+
+.ambient {
+  background: #dbece5 !important;
+}
+
+.blob-a,
+.blob-b,
+.blob-c,
+.grain {
+  display: none !important;
+}
+
+.glass {
+  background: rgba(255, 255, 255, 0.54) !important;
+  border-color: rgba(255, 255, 255, 0.72) !important;
+  box-shadow:
+    0 20px 44px -30px rgba(43, 24, 15, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.82) !important;
+  -webkit-backdrop-filter: blur(24px) !important;
+  backdrop-filter: blur(24px) !important;
+}
+
+.glass-solid {
+  background: rgba(255, 255, 255, 0.82) !important;
+  border-color: rgba(255, 255, 255, 0.86) !important;
+  box-shadow:
+    0 28px 64px -38px rgba(43, 24, 15, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+  -webkit-backdrop-filter: blur(26px) !important;
+  backdrop-filter: blur(26px) !important;
+}
+
+.column {
+  background: rgba(255, 255, 255, 0.5) !important;
+  border-color: rgba(255, 255, 255, 0.68) !important;
+  box-shadow:
+    0 20px 44px -32px rgba(43, 24, 15, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8) !important;
+  -webkit-backdrop-filter: blur(22px) !important;
+  backdrop-filter: blur(22px) !important;
+}
+
+.column[data-status="doing"] {
+  background: rgba(255, 255, 255, 0.56) !important;
+}
+
+.column.is-drop-target {
+  background: rgba(255, 255, 255, 0.68) !important;
+  box-shadow:
+    0 0 0 2px rgba(82, 181, 148, 0.34),
+    0 20px 44px -32px rgba(43, 24, 15, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.86) !important;
+}
+
+.stat-todo {
+  background: rgba(255, 255, 255, 0.58) !important;
+  border-color: rgba(255, 255, 255, 0.74) !important;
+  box-shadow:
+    0 18px 40px -30px rgba(43, 24, 15, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.82) !important;
+  -webkit-backdrop-filter: blur(22px) !important;
+  backdrop-filter: blur(22px) !important;
+}
+
+.stat-doing {
+  background: #b9ead8 !important;
+  box-shadow:
+    0 16px 34px -26px rgba(43, 24, 15, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5) !important;
+}
+
+.stat-done {
+  background: #3b2317 !important;
+  box-shadow:
+    0 18px 36px -26px rgba(43, 24, 15, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+}
+
+.brand-mark,
+.pill-dark,
+.pill-dark.modal-submit,
+.ai-orb,
+.ai-mark,
+.welcome-orb,
+.focus-strip,
+.ai-msg.user .bubble {
+  background: #3b2317 !important;
+  box-shadow:
+    0 12px 26px -18px rgba(43, 24, 15, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+}
+
+.pill-dark:hover,
+.pill-dark.modal-submit:hover {
+  background: #4a2e1f !important;
+}
+
+.segment.is-done,
+.lg-done {
+  background: #6fc9aa !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34) !important;
+}
+
+.segment.is-doing {
+  background: #3b2317 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+}
+
+#statusControl input[value="doing"]:checked + span {
+  background: #7fd6b8 !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.42) !important;
+}
+
+.tile-ai,
+.task-card[data-status="doing"],
+.task-card.drag-ghost[data-status="doing"] {
+  background: #3b2317 !important;
+  box-shadow:
+    0 18px 38px -26px rgba(43, 24, 15, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
+}
+
+.task-card.drag-ghost {
+  background: #fbf6ee !important;
+}
+
+.task-card:hover {
+  box-shadow:
+    0 16px 30px -24px rgba(43, 24, 15, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.84),
+    0 0 0 1px rgba(59, 35, 23, 0.08) !important;
+}
+
+.task-card[data-status="doing"]:hover {
+  box-shadow:
+    0 18px 34px -22px rgba(43, 24, 15, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 0 1px rgba(255, 255, 255, 0.16) !important;
+}
+
+.quick-ico,
+.msg-action.primary {
+  background: #9fe0c8 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42) !important;
+}
+
+.msg-action.primary:hover {
+  background: #8ad6bb !important;
+}
+
+.ai-compose {
+  background: rgba(247, 251, 249, 0.84) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  backdrop-filter: blur(16px) !important;
+}
+
+.pill-auth {
+  background: rgba(255, 255, 255, 0.54) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  backdrop-filter: blur(16px) !important;
+}
+
+.tile-progress::before,
+.tile-ai::before,
+.task-card[data-status="doing"]::before,
+.hero::before {
+  background: none !important;
+}
+
+.equalizer i,
+.focus-arrow,
+.stat-done .stat-dot,
+.task-card[data-status="doing"] .check-btn:hover,
+.task-card[data-status="doing"] .priority-high i {
+  box-shadow: none !important;
+}
+
+.status-dot[data-state="online"],
+.hero-badge[data-active="true"] .pulse-dot,
+.tile-chip i,
+.auth-dot[data-state="online"] {
+  box-shadow: 0 0 0 3px rgba(82, 181, 148, 0.16) !important;
+}
+
+.text-input:focus,
+.compose-box:focus-within,
+.conv-select:focus-visible {
+  box-shadow: 0 0 0 3px rgba(59, 35, 23, 0.1) !important;
+}
