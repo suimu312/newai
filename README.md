@@ -8,7 +8,7 @@
 ![Qwen](https://img.shields.io/badge/Model-Qwen%20Max-purple)
 ![MySQL](https://img.shields.io/badge/MySQL-8%2B-blue?logo=mysql)
 ![Redis](https://img.shields.io/badge/Redis-optional-red?logo=redis)
-![Tests](https://img.shields.io/badge/Tests-28%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-78%20passed-brightgreen)
 
 ---
 
@@ -180,7 +180,7 @@ CREATE DATABASE IF NOT EXISTS newai DEFAULT CHARACTER SET utf8mb4;
 
 ```bash
 ./mvnw spring-boot:run     # 启动服务，端口 8080
-./mvnw test                # 运行全部测试（28 个）
+./mvnw test                # 运行全部测试（78 个，26 个测试类）
 ```
 
 ### 4.（可选）开启 Redis 会话缓存
@@ -317,7 +317,8 @@ curl -N "http://localhost:8080/ai/chat?memoryId=1001&message=你好，介绍一�
 
 ## 测试
 
-- 原有集成测试 `mvn test` 覆盖普通对话、RAG、工具调用、MCP、联网搜索、会话记忆、护栏、评测器、Redis 缓存与 Spring 上下文（部分依赖真实 DashScope/MySQL/Redis 环境）。
+- 全量测试 `./mvnw test`：**78 passed / 0 failed / 0 skipped**（26 个测试类，2026-12-24 本机复测），覆盖普通对话、RAG、工具调用、MCP、联网搜索、会话记忆、护栏、评测器、Redis 缓存与 Spring 上下文（部分依赖真实 DashScope/MySQL/Redis 环境）。
+- `RedisCachePerformanceTest` 在 mock 延迟下做 120 轮对照：仅 MySQL 平均 2286.1μs / P95 3236μs，Redis 命中平均 620.1μs / P95 421μs，未命中回源 2396.3μs，故障降级 2261.8μs。这是可重复的模拟对照脚本，不等同于真实 MySQL/Redis 压测。
 - 新增的鉴权 / 任务 / RAG 持久化 / SSE 护栏测试完全离线可跑，CI 中执行：
   ```bash
   ./mvnw -B test -Dtest=JwtServiceTest,PasswordHasherTest,AuthServiceTest,TaskServiceTest,RagIndexServiceTest,AuthTaskApiTest,AiApiControllerTest,SafeOutputGuardrailTest,RedisCachedChatMemoryStoreTest
